@@ -31,6 +31,8 @@ interface TaskFormProps {
     illustration: string;
     type: TaskType;
     timeSlot: TimeSlot | null;
+    startTime: string | null;
+    completeBy: string | null;
     stars: number;
     repeatDays: DayOfWeek[];
     order: number;
@@ -82,6 +84,47 @@ function Segment({
   );
 }
 
+/** Optional time of day with its own clear button. */
+function TimeField({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <Label htmlFor={id} className="mb-2 text-sm font-bold tracking-normal normal-case text-foreground">
+        {label}
+        <span className="font-medium text-muted-foreground">(optional)</span>
+      </Label>
+      <div className="flex items-center gap-1">
+        <Input
+          id={id}
+          type="time"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-11 w-40 rounded-xl border border-border bg-white px-3.5 text-base focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            aria-label={`Clear ${label.toLowerCase()} time`}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <XMarkIcon className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function TaskForm({
   open,
   onOpenChange,
@@ -95,6 +138,8 @@ export function TaskForm({
   const [illustration, setIllustration] = useState(initial?.illustration ?? DEFAULT_ILLUSTRATION);
   const [type, setType] = useState<TaskType>(initial?.type ?? "routine");
   const [timeSlot, setTimeSlot] = useState<TimeSlot | "">(initial?.timeSlot ?? "morning");
+  const [startTime, setStartTime] = useState(initial?.startTime ?? "");
+  const [completeBy, setCompleteBy] = useState(initial?.completeBy ?? "");
   const [stars, setStars] = useState(initial?.stars ?? 1);
   const [repeatDays, setRepeatDays] = useState<DayOfWeek[]>(initial?.repeatDays ?? ALL_DAYS);
 
@@ -123,6 +168,9 @@ export function TaskForm({
       illustration,
       type,
       timeSlot: type === "routine" ? (timeSlot || "morning") : null,
+      // null rather than undefined, which Firestore rejects.
+      startTime: startTime || null,
+      completeBy: completeBy || null,
       stars,
       repeatDays,
       order: initial?.order ?? nextOrder,
@@ -130,11 +178,22 @@ export function TaskForm({
     if (!initial) {
       setName("");
       setIllustration(DEFAULT_ILLUSTRATION);
+      setStartTime("");
+      setCompleteBy("");
       setStars(1);
       setRepeatDays(ALL_DAYS);
     }
     onOpenChange(false);
   }
+
+  // The countdown runs between the two, so a start needs a later end.
+  const timeError = !startTime
+    ? null
+    : !completeBy
+      ? "Add a complete by time to use a start time."
+      : startTime >= completeBy
+        ? "Start needs to be earlier than complete by."
+        : null;
 
   const daysLabel =
     repeatDays.length === 7
@@ -283,6 +342,21 @@ export function TaskForm({
               </div>
             )}
 
+            {/* Start and complete by */}
+            <div>
+              <div className="flex flex-wrap gap-x-4 gap-y-4">
+                <TimeField id="taskStartTime" label="Start" value={startTime} onChange={setStartTime} />
+                <TimeField id="taskCompleteBy" label="Complete by" value={completeBy} onChange={setCompleteBy} />
+              </div>
+              <p
+                role={timeError ? "alert" : undefined}
+                className={cn("mt-2 text-xs", timeError ? "font-medium text-destructive" : "text-muted-foreground")}
+              >
+                {timeError ??
+                  "A countdown clock runs from start to complete by. It can be done early, but locks once time is up."}
+              </p>
+            </div>
+
             {/* Repeat days */}
             <div>
               <div className="mb-2 flex items-baseline justify-between">
@@ -371,7 +445,7 @@ export function TaskForm({
             </Button>
             <Button
               type="submit"
-              isDisabled={!name.trim() || !profileId}
+              isDisabled={!name.trim() || !profileId || !!timeError}
               className="rounded-full px-7 normal-case tracking-normal text-sm"
             >
               {initial ? "Save changes" : "Create task"}

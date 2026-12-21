@@ -5,10 +5,11 @@ import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { TaskForm } from "@/components/admin/task-form";
+import { SortableTaskList } from "@/components/admin/sortable-task-list";
 import { useConfirm } from "@/components/confirm-provider";
 import { useTasks } from "@/lib/hooks/use-tasks";
 import { useProfiles } from "@/lib/hooks/use-profiles";
-import { createTask, updateTask, deleteTask } from "@/lib/actions/admin";
+import { createTask, updateTask, deleteTask, reorderTasks } from "@/lib/actions/admin";
 import { PROFILE_COLORS, illustrationSrc, illustrationBg, TIME_SLOTS } from "@/lib/constants";
 import {
   PlusIcon,
@@ -16,9 +17,10 @@ import {
   TrashIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ClockIcon,
 } from "@heroicons/react/24/outline";
 import { StarIcon } from "@heroicons/react/24/solid";
-import { cn } from "@/lib/utils";
+import { cn, formatClockRange, formatClockTime } from "@/lib/utils";
 import type { Task, TaskType, TimeSlot, DayOfWeek } from "@/types";
 
 const SECTIONS: { key: string; label: string; match: (t: Task) => boolean }[] = [
@@ -58,6 +60,8 @@ export default function AdminTasksPage() {
     illustration: string;
     type: TaskType;
     timeSlot: TimeSlot | null;
+    startTime: string | null;
+    completeBy: string | null;
     stars: number;
     repeatDays: DayOfWeek[];
     order: number;
@@ -92,7 +96,7 @@ export default function AdminTasksPage() {
     const colors = profile ? PROFILE_COLORS[profile.color] : null;
     const isActive = task.active !== false;
     return (
-      <div key={task.id} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3", !isActive && "opacity-60")}>
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 py-3 pl-1 pr-4", !isActive && "opacity-60")}>
         <Image
           src={illustrationSrc(task.illustration)}
           alt=""
@@ -114,6 +118,14 @@ export default function AdminTasksPage() {
               <StarIcon className="h-3.5 w-3.5 text-star" />
               {task.stars}
             </span>
+            {task.completeBy && (
+              <span className="flex items-center gap-0.5 font-medium text-muted-foreground">
+                <ClockIcon className="h-3.5 w-3.5" />
+                {task.startTime
+                  ? formatClockRange(task.startTime, task.completeBy)
+                  : `by ${formatClockTime(task.completeBy)}`}
+              </span>
+            )}
             {!isActive && (
               <span className="rounded-full bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">
                 Hidden
@@ -162,6 +174,7 @@ export default function AdminTasksPage() {
           <h2 className="text-2xl font-bold text-gray-900">Tasks</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Routines and dailies, grouped by when they appear in the family view.
+            Drag the handles to change the order.
           </p>
         </div>
         <Button
@@ -213,9 +226,11 @@ export default function AdminTasksPage() {
                   </span>
                 </button>
                 {!isCollapsed && (
-                  <div className="divide-y overflow-hidden rounded-2xl border bg-card">
-                    {sectionTasks.map(renderTask)}
-                  </div>
+                  <SortableTaskList
+                    tasks={sectionTasks}
+                    onReorder={(orderedIds) => reorderTasks(tasks, orderedIds)}
+                    renderTask={renderTask}
+                  />
                 )}
               </section>
             );
@@ -236,7 +251,8 @@ export default function AdminTasksPage() {
           onSubmit={handleSubmit}
           initial={editing}
           profiles={profiles}
-          nextOrder={tasks.length}
+          // Not tasks.length: after a delete that can match an existing order.
+          nextOrder={Math.max(-1, ...tasks.map((t) => t.order)) + 1}
         />
       )}
     </div>

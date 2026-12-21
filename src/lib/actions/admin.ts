@@ -21,7 +21,7 @@ import {
   adjustmentsCollection,
   settingsDoc,
 } from "../collections";
-import type { Settings, ProfileColor, TaskType, TimeSlot, DayOfWeek } from "@/types";
+import type { Settings, ProfileColor, TaskType, TimeSlot, DayOfWeek, Task } from "@/types";
 
 // --- Profiles ---
 
@@ -73,6 +73,8 @@ export async function createTask(data: {
   illustration: string;
   type: TaskType;
   timeSlot: TimeSlot | null;
+  startTime: string | null;
+  completeBy: string | null;
   stars: number;
   repeatDays: DayOfWeek[];
   order: number;
@@ -91,6 +93,8 @@ export async function updateTask(
     illustration: string;
     type: TaskType;
     timeSlot: TimeSlot | null;
+    startTime: string | null;
+    completeBy: string | null;
     stars: number;
     repeatDays: DayOfWeek[];
     active: boolean;
@@ -99,6 +103,28 @@ export async function updateTask(
   }>
 ) {
   await updateDoc(doc(db, "tasks", id), data);
+}
+
+/**
+ * Rearranges one group of tasks (e.g. the morning routines) into `orderedIds`.
+ * `allTasks` is every task in current order. The group keeps the places it
+ * already holds in that list and everything is renumbered from 0, which also
+ * clears up any duplicate orders. Only tasks whose order changes are written.
+ */
+export async function reorderTasks(allTasks: Task[], orderedIds: string[]) {
+  const group = new Set(orderedIds);
+  const queue = [...orderedIds];
+  const batch = writeBatch(db);
+
+  allTasks.forEach((task, index) => {
+    const id = group.has(task.id) ? queue.shift()! : task.id;
+    const current = allTasks.find((t) => t.id === id);
+    if (current && current.order !== index) {
+      batch.update(doc(db, "tasks", id), { order: index });
+    }
+  });
+
+  await batch.commit();
 }
 
 export async function deleteTask(id: string) {

@@ -37,6 +37,8 @@ export interface Task {
   illustration: string; // name of SVG in /public/illustrations
   type: TaskType;
   timeSlot: TimeSlot | null; // null for dailies
+  startTime?: string | null; // when the countdown to completeBy begins; same format
+  completeBy?: string | null; // local 24h "HH:MM"; missing on older tasks
   stars: number;
   repeatDays: DayOfWeek[];
   active: boolean; // when false, hidden from kids' view (completions kept)

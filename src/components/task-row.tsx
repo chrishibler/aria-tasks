@@ -3,14 +3,16 @@
 import { useState, useCallback } from "react";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { Star, Check } from "lucide-react";
+import { Star, Check, Clock, Lock } from "lucide-react";
 import { completeTask, uncompleteTask } from "@/lib/actions/tasks";
 import { useConfirm } from "@/components/confirm-provider";
 import { useDateNavigation } from "@/lib/hooks/use-date-navigation";
+import { useClockTime } from "@/lib/hooks/use-clock-time";
+import { TaskCountdown } from "@/components/task-countdown";
 import { illustrationSrc, illustrationBg } from "@/lib/constants";
 import { playSuccessSound } from "@/lib/sounds";
 import type { Task, Completion, ProfileColor } from "@/types";
-import { cn } from "@/lib/utils";
+import { cn, formatClockRange, formatClockTime, isPastDeadline } from "@/lib/utils";
 
 interface TaskCardProps {
   task: Task;
@@ -163,14 +165,42 @@ function Celebration({ profileColor }: { profileColor: ProfileColor }) {
 }
 
 export function TaskCard({ task, completion, profileColor }: TaskCardProps) {
-  const { dateString } = useDateNavigation();
+  const { dateString, isToday } = useDateNavigation();
+  const clockTime = useClockTime();
   const confirm = useConfirm();
   const isCompleted = !!completion;
+  // clockTime re-renders the card each minute, and is null until hydration.
+  const isLate =
+    !isCompleted && clockTime !== null && isPastDeadline(task.completeBy, dateString);
+  // Before the start it can still be done, there's just no countdown yet.
+  const isCountingDown =
+    !isCompleted &&
+    !isLate &&
+    isToday &&
+    clockTime !== null &&
+    !!task.startTime &&
+    clockTime >= task.startTime;
   const [animating, setAnimating] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
 
   const handleToggle = useCallback(async () => {
+    // Checked at tap time too, as the card can lag the clock by a few seconds.
+    const pastDeadline = isPastDeadline(task.completeBy, dateString);
+    if (!isCompleted && pastDeadline) return;
+
     if (isCompleted && completion) {
+      // Past the deadline it can't be checked again, so a stray tap would cost
+      // the stars for good.
+      if (
+        pastDeadline &&
+        !(await confirm({
+          title: "Un-check this task?",
+          description: `The time for "${task.name}" has passed, so it can't be checked off again.`,
+          confirmLabel: "Un-check",
+        }))
+      ) {
+        return;
+      }
       const result = await uncompleteTask(completion.id, task.profileId, task.stars);
       if (!result.ok) {
         await confirm({
@@ -191,11 +221,12 @@ export function TaskCard({ task, completion, profileColor }: TaskCardProps) {
       setTimeout(() => setAnimating(false), 700);
       setTimeout(() => setShowConfetti(false), 1200);
     }
-  }, [isCompleted, completion, task.id, task.profileId, task.stars, task.name, dateString, confirm]);
+  }, [isCompleted, completion, task.id, task.profileId, task.stars, task.name, task.completeBy, dateString, confirm]);
 
   return (
     <motion.button
       onClick={handleToggle}
+      disabled={isLate}
       animate={
         animating
           ? { scale: [1, 1.06, 0.97, 1.02, 1], rotate: [0, 1.5, -1.5, 0.5, 0] }
@@ -204,7 +235,7 @@ export function TaskCard({ task, completion, profileColor }: TaskCardProps) {
       transition={{ duration: 0.7, ease: "easeInOut" }}
       // Single horizontal row: the illustration is a thumbnail beside the name
       // rather than a stacked banner above it, which is what made these tall.
-      className="relative flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-all"
+      className="relative flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-all disabled:cursor-not-allowed"
       style={{
         backgroundColor: illustrationBg(task.illustration),
         zIndex: animating ? 20 : undefined,
@@ -222,7 +253,7 @@ export function TaskCard({ task, completion, profileColor }: TaskCardProps) {
             ? { scale: [1, 1.5, 0.85, 1.15, 1], rotate: [0, -16, 14, -6, 0] }
             : isCompleted
               ? { opacity: 0.5 }
-              : { opacity: 1 }
+              : { opacity: isLate ? 0.5 : 1 }
         }
         transition={animating ? { duration: 0.7, ease: "easeInOut" } : { duration: 0.3 }}
       >
@@ -235,14 +266,35 @@ export function TaskCard({ task, completion, profileColor }: TaskCardProps) {
         />
       </motion.div>
 
-      <p
-        className={cn(
-          "min-w-0 flex-1 text-base font-semibold leading-snug line-clamp-2",
-          isCompleted && "text-muted-foreground line-through opacity-60"
-        )}
-      >
-        {task.name}
-      </p>
+      <div className="min-w-0 flex-1">
+        <p
+          className={cn(
+            "text-base font-semibold leading-snug line-clamp-2",
+            isCompleted && "text-muted-foreground line-through opacity-60",
+            isLate && "text-muted-foreground"
+          )}
+        >
+          {task.name}
+        </p>
+        {task.completeBy && task.startTime && isCountingDown ? (
+          <TaskCountdown startTime={task.startTime} completeBy={task.completeBy} />
+        ) : task.completeBy ? (
+          <p
+            className={cn(
+              "mt-0.5 flex items-center gap-1 text-xs font-semibold",
+              isLate ? "text-red-700" : "text-foreground/60",
+              isCompleted && "opacity-60"
+            )}
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {isLate
+              ? `Too late · due ${formatClockTime(task.completeBy)}`
+              : task.startTime
+                ? formatClockRange(task.startTime, task.completeBy)
+                : `By ${formatClockTime(task.completeBy)}`}
+          </p>
+        ) : null}
+      </div>
 
       <motion.div
         className="flex shrink-0 items-center gap-1 rounded-full bg-white/80 px-2 py-1 shadow-sm"
@@ -260,9 +312,12 @@ export function TaskCard({ task, completion, profileColor }: TaskCardProps) {
           "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[2.5px] bg-white/40 transition-all duration-200",
           isCompleted
             ? colorCheckStyles[profileColor]
-            : colorUncheckedStyles[profileColor]
+            : isLate
+              ? "border-gray-300"
+              : colorUncheckedStyles[profileColor]
         )}
       >
+        {isLate && <Lock className="h-4 w-4 text-gray-500" aria-hidden />}
         <AnimatePresence>
           {isCompleted && (
             <motion.div
