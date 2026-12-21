@@ -21,12 +21,12 @@ interface RewardFormProps {
   onSubmit: (data: {
     name: string;
     description: string;
-    emoji?: string;
+    emoji: string;
     starCost: number;
     profileIds: string[];
     renewable: boolean;
     available: boolean;
-  }) => void;
+  }) => Promise<void>;
   initial?: Reward;
   profiles: Profile[];
 }
@@ -39,6 +39,8 @@ export function RewardForm({ open, onOpenChange, onSubmit, initial, profiles }: 
   const [profileIds, setProfileIds] = useState<string[]>(initial?.profileIds ?? []);
   const [renewable, setRenewable] = useState(initial?.renewable ?? true);
   const [available, setAvailable] = useState(initial?.available ?? true);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   function toggleProfile(id: string) {
     setProfileIds((prev) =>
@@ -46,17 +48,31 @@ export function RewardForm({ open, onOpenChange, onSubmit, initial, profiles }: 
     );
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    onSubmit({
-      name,
-      description,
-      emoji: emoji || undefined,
-      starCost,
-      profileIds,
-      renewable,
-      available,
-    });
+    if (saving) return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await onSubmit({
+        name,
+        description,
+        // Always a string: Firestore rejects undefined, and "" lets an edit
+        // clear the emoji.
+        emoji: emoji.trim(),
+        starCost,
+        profileIds,
+        renewable,
+        available,
+      });
+    } catch (error) {
+      // Stay open with everything still filled in so it can be retried.
+      console.error("Failed to save reward", error);
+      setFailed(true);
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (!initial) {
       setName("");
       setDescription("");
@@ -82,8 +98,9 @@ export function RewardForm({ open, onOpenChange, onSubmit, initial, profiles }: 
               id="rewardEmoji"
               value={emoji}
               onChange={(e) => setEmoji(e.target.value)}
-              className="text-center text-xl"
-              maxLength={2}
+              className="text-center text-xl placeholder:opacity-30"
+              // Counts UTF-16 units, and one emoji can take several.
+              maxLength={16}
               placeholder="🎮"
             />
           </div>
@@ -157,12 +174,18 @@ export function RewardForm({ open, onOpenChange, onSubmit, initial, profiles }: 
           <Label>Available for redemption</Label>
         </div>
 
+        {failed && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn&apos;t save this reward. Please try again.
+          </p>
+        )}
+
         <DialogFooter>
           <Button type="button" variant="outline" onPress={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button type="submit" isDisabled={!name.trim()}>
-            {initial ? "Save" : "Create"}
+          <Button type="submit" isDisabled={!name.trim() || saving}>
+            {saving ? "Saving..." : initial ? "Save" : "Create"}
           </Button>
         </DialogFooter>
       </form>

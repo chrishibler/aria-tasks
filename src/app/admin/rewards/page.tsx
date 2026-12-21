@@ -28,7 +28,7 @@ export default function AdminRewardsPage() {
   async function handleSubmit(data: {
     name: string;
     description: string;
-    emoji?: string;
+    emoji: string;
     starCost: number;
     profileIds: string[];
     renewable: boolean;
@@ -39,7 +39,6 @@ export default function AdminRewardsPage() {
     } else {
       await createReward(data);
     }
-    setEditing(undefined);
   }
 
   async function handleDelete(id: string) {
